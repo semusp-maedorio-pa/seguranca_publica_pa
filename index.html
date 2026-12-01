@@ -131,6 +131,9 @@ input.flt-select[readonly]{cursor:pointer}
 .pizza-dias-sem{margin-top:7px;padding-top:7px;border-top:1px solid var(--border)}
 .pizza-dias-row{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--muted);padding:2px 0}
 .pizza-dias-row b{color:var(--txt2);font-family:var(--mono)}
+.ranking-scroll{max-height:560px;overflow-y:auto;padding-right:4px;scrollbar-width:thin;scrollbar-color:var(--border2) transparent}
+.ranking-scroll::-webkit-scrollbar{width:6px}
+.ranking-scroll::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px}
 .pizza-dias-nota{font-size:9px;color:var(--muted);padding-top:4px;line-height:1.4}
 #leg{position:absolute;bottom:24px;right:16px;z-index:800;background:var(--panel-veil);border:1px solid var(--border2);border-radius:10px;padding:12px 14px;min-width:220px;backdrop-filter:blur(8px);box-shadow:0 4px 16px var(--shadow-soft)}
 #leg h5{font-size:9px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
@@ -299,7 +302,7 @@ input.flt-select[readonly]{cursor:pointer}
         <h4>Top 20 Municípios — <span id="rank-title">CVLI</span></h4>
         <div class="cwrap h240"><canvas id="chart-rank-bar"></canvas></div>
       </div>
-      <div class="card"><h4>Top 50 Municípios</h4><div id="ranking-mun"></div></div>
+      <div class="card"><h4 id="ranking-mun-title">Ranking dos municípios</h4><div id="ranking-mun" class="ranking-scroll"></div></div>
     </div>
 
     <!-- HISTÓRICO -->
@@ -1903,7 +1906,7 @@ function buildMetricButtons(containerId,activeKey,handlerName){
 }
 function buildRanking(){
   const data=[...filteredMunicipalData].sort((a,b)=>num(b[rankMetric])-num(a[rankMetric]));
-  const top20=data.slice(0,20),top50=data.slice(0,50);
+  const top20=data.slice(0,20);
   byId('rank-title').textContent=METRICS[rankMetric].label;
   const rankVals=top20.map(d=>num(d[rankMetric]));
   const rankAvg=avgOf(rankVals);
@@ -1923,8 +1926,10 @@ function buildRanking(){
       yTicks:{color:CC.text,font:{size:9}}
     })
   });
-  const maxV=num(top50[0]?.[rankMetric])||1;
-  byId('ranking-mun').innerHTML=top50.map((r,i)=>{const pct=(num(r[rankMetric])/maxV)*100;return`<div class="ritem"><span class="rnum">${i+1}</span><div style="flex:1"><div style="display:flex;justify-content:space-between"><div class="rname">${r.municipio}<small>${r.regional}</small></div><span class="rval">${METRICS[rankMetric].fmt(r[rankMetric])}</span></div><div class="rbar"><div class="rfill" style="width:${pct.toFixed(0)}%"></div></div></div></div>`;}).join('');
+  const maxV=num(data[0]?.[rankMetric])||1;
+  byId('ranking-mun-title').textContent=`Ranking dos municípios (${data.length})`;
+  byId('ranking-mun').scrollTop=0;
+  byId('ranking-mun').innerHTML=data.map((r,i)=>{const pct=(num(r[rankMetric])/maxV)*100;return`<div class="ritem"><span class="rnum">${i+1}</span><div style="flex:1"><div style="display:flex;justify-content:space-between"><div class="rname">${r.municipio}<small>${r.regional}</small></div><span class="rval">${METRICS[rankMetric].fmt(r[rankMetric])}</span></div><div class="rbar"><div class="rfill" style="width:${pct.toFixed(0)}%"></div></div></div></div>`;}).join('');
 }
 function buildHistory(){
   const activeMeses=MONTHS.filter(m=>{const d=filteredMonthly[m];return d&&(d.cvli_total+d.furto_total+d.roubo_total)>0;});
