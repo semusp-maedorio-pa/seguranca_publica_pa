@@ -29,6 +29,8 @@ Most commits are `Update dataset to DD/MM/YYYY` and touch exactly three things t
 
 `DATASET_START_YEAR` / `DATASET_START_MONTH_IDX` (next to `BASE_EXCEL_FILE`) pin the start of the history at January/2025.
 
+`ultimos_eventos.xlsx` (columns `municipio, ultimo_cvli, ultimo_furto, ultimo_roubo`) holds the exact date of each municipality's last occurrence. It is loaded in the browser with SheetJS (`loadUltimosEventos`); when a city **and** year `ULTIMOS_EVENTOS_ANO` (2026) are selected, the "Composição" card counts days from those dates up to *today*. Otherwise it falls back to the month-level estimate. Update it by replacing the xlsx (same columns).
+
 ## Architecture
 
 ### Files

@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="firebase-config.js"></script>
@@ -130,6 +131,7 @@ input.flt-select[readonly]{cursor:pointer}
 .pizza-dias-sem{margin-top:7px;padding-top:7px;border-top:1px solid var(--border)}
 .pizza-dias-row{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--muted);padding:2px 0}
 .pizza-dias-row b{color:var(--txt2);font-family:var(--mono)}
+.pizza-dias-nota{font-size:9px;color:var(--muted);padding-top:4px;line-height:1.4}
 #leg{position:absolute;bottom:24px;right:16px;z-index:800;background:var(--panel-veil);border:1px solid var(--border2);border-radius:10px;padding:12px 14px;min-width:220px;backdrop-filter:blur(8px);box-shadow:0 4px 16px var(--shadow-soft)}
 #leg h5{font-size:9px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
 #leg-scale{height:8px;border-radius:5px;background:linear-gradient(to right,#13291b,#1f4a2c,#22c55e,#fbbf24,#f87171);margin-bottom:5px}
@@ -421,6 +423,10 @@ const GEOJSON_URL  = 'dados_seguranca_puplica_pa.geojson';
 /* Nome do arquivo-base mais recente (atualize aqui sempre que trocar o arquivo na pasta raiz).
    A data final do nome (após "_A_") é usada como a "última atualização" dos dados. */
 const BASE_EXCEL_FILE = 'BASE_ANUAL_01_01_2026_A_29_11_2026.txt';
+/* Planilha com a data exata do último CVLI/Furto/Roubo de cada município (colunas: municipio, ultimo_cvli, ultimo_furto, ultimo_roubo).
+   Usada no card "Composição" quando uma cidade e o ano de ULTIMOS_EVENTOS_ANO estão selecionados. */
+const ULTIMOS_EVENTOS_FILE = 'ultimos_eventos.xlsx';
+const ULTIMOS_EVENTOS_ANO  = '2026';
 const DATASET_START_YEAR = 2025, DATASET_START_MONTH_IDX = 0; // início fixo do histórico: Janeiro/2025
 const MONTHS       = ['JANEIRO','FEVEREIRO','MARCO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
 const MONTHS_SHORT = ['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
@@ -478,6 +484,7 @@ let filteredMunicipalData = [], filteredMonthly = {}, filteredRegionalData = [],
 let currentMetric = 'cvli_total', rankMetric = 'cvli_total', regionalMetric = 'cvli_total';
 let selectedId = null, metricRange = {min:0,max:1};
 let activeFilters = {regional:'',cidade:'',faixa:'',ano:'',mes:[]};
+let ultimosEventos = new Map(); // norm(município) → {cvli,furto,roubo}: Date|null
 let cidadeOptionsCache = [];
 let cidadeLinkedRegional = null;
 let mesOptionsCache = [];
@@ -1545,6 +1552,41 @@ function updateDataPeriodo(){
   el.textContent=`📅 Dados referentes a ${startText} até ${endText}${suffix} de ${endYear}${anoNota}`;
   el.classList.add('show');
 }
+function parseDataPlanilha(v){
+  /* Aceita número serial do Excel, Date ou texto dd/mm/aaaa / aaaa-mm-dd; devolve Date local à meia-noite */
+  if(v===null||v===undefined||v==='') return null;
+  if(typeof v==='number'){
+    const d=new Date(Math.round((v-25569)*86400000));
+    return new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());
+  }
+  if(v instanceof Date) return new Date(v.getFullYear(),v.getMonth(),v.getDate());
+  const t=String(v).trim();
+  let m=t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if(m) return new Date(+m[3],+m[2]-1,+m[1]);
+  m=t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if(m) return new Date(+m[1],+m[2]-1,+m[3]);
+  return null;
+}
+async function loadUltimosEventos(){
+  if(typeof XLSX==='undefined') throw new Error('Biblioteca XLSX não carregada');
+  const r=await fetch(ULTIMOS_EVENTOS_FILE,{cache:'no-cache'});
+  if(!r.ok) throw new Error('Falha ao carregar '+ULTIMOS_EVENTOS_FILE);
+  const wb=XLSX.read(await r.arrayBuffer(),{type:'array'});
+  const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:null,raw:true});
+  const map=new Map();
+  rows.forEach(row=>{
+    const k={};Object.keys(row).forEach(c=>{k[norm(c)]=row[c];});
+    if(!k.MUNICIPIO) return;
+    map.set(norm(k.MUNICIPIO),{
+      cvli:parseDataPlanilha(k.ULTIMO_CVLI),
+      furto:parseDataPlanilha(k.ULTIMO_FURTO),
+      roubo:parseDataPlanilha(k.ULTIMO_ROUBO)
+    });
+  });
+  ultimosEventos=map;
+}
+function hojeMeiaNoite(){const h=new Date();return new Date(h.getFullYear(),h.getMonth(),h.getDate());}
+function fmtDataBR(d){return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;}
 function diasEntre(dataInicial,dataFinal){
   return Math.max(0,Math.round((dataFinal-dataInicial)/86400000));
 }
@@ -1572,13 +1614,22 @@ function buildPizzaTipos(){
   const refDate=ua?new Date(ua.year,ua.monthIdx,ua.day):null;
 
   const categorias=[
-    {field:FIELD_MAP.cvli, label:'CVLI', color:METRICS.cvli_total.color},
-    {field:FIELD_MAP.furto,label:'Furto',color:METRICS.furto_total.color},
-    {field:FIELD_MAP.roubo,label:'Roubo',color:METRICS.roubo_total.color}
+    {field:FIELD_MAP.cvli, key:'cvli', label:'CVLI', color:METRICS.cvli_total.color},
+    {field:FIELD_MAP.furto,key:'furto',label:'Furto',color:METRICS.furto_total.color},
+    {field:FIELD_MAP.roubo,key:'roubo',label:'Roubo',color:METRICS.roubo_total.color}
   ];
+
+  /* Cidade + ano 2026 selecionados: usa a data exata da planilha ULTIMOS_EVENTOS_FILE e conta até hoje */
+  const evCidade=(activeFilters.cidade&&String(activeFilters.ano)===ULTIMOS_EVENTOS_ANO)
+    ?ultimosEventos.get(norm(activeFilters.cidade)):null;
+  const hoje=hojeMeiaNoite();
 
   /* O valor de cada fatia é literalmente "há quantos dias sem essa categoria" */
   const diasPorCategoria=categorias.map(c=>{
+    if(evCidade){
+      const dt=evCidade[c.key];
+      return dt?diasEntre(dt,hoje):null;
+    }
     if(!refDate) return null;
     const ult=findUltimaOcorrencia(c.field);
     if(!ult) return null; // nunca houve registro nesse recorte
@@ -1598,7 +1649,10 @@ function buildPizzaTipos(){
       plugins:{
         legend:{position:'right',labels:{color:CC.text,font:{size:9},boxWidth:9,padding:6}},
         tooltip:{backgroundColor:CC.tooltipBg,borderColor:CC.tooltipBorder,borderWidth:1,titleColor:CC.tooltipTitle,bodyColor:CC.tooltipBody,
-          callbacks:{label:c=>`${c.label}: ${c.raw} dias sem ocorrência`}}
+          callbacks:{label:c=>{
+            const dt=evCidade&&evCidade[categorias[c.dataIndex].key];
+            return `${c.label}: ${c.raw} dias sem ocorrência`+(dt?` (último em ${fmtDataBR(dt)})`:'');
+          }}}
       }
     }
   });
@@ -1606,10 +1660,11 @@ function buildPizzaTipos(){
   const diasSemEl=byId('pizza-dias-sem');
   diasSemEl.innerHTML=categorias.map((c,i)=>{
     const d=diasPorCategoria[i];
+    const dt=evCidade&&evCidade[c.key];
     return d===null
-      ? `<div class="pizza-dias-row"><span style="color:${c.color}">●</span> Sem registro de <b>${c.label}</b> no histórico</div>`
-      : `<div class="pizza-dias-row"><span style="color:${c.color}">●</span> <b>${d}</b> dias sem ${c.label}</div>`;
-  }).join('');
+      ? `<div class="pizza-dias-row"><span style="color:${c.color}">●</span> Sem registro de <b>${c.label}</b> ${evCidade?'em '+ULTIMOS_EVENTOS_ANO:'no histórico'}</div>`
+      : `<div class="pizza-dias-row"><span style="color:${c.color}">●</span> <b>${d}</b> dias sem ${c.label}${dt?` · último em ${fmtDataBR(dt)}`:''}</div>`;
+  }).join('')+(evCidade?`<div class="pizza-dias-nota">Contagem até hoje (${fmtDataBR(hoje)}) a partir da data exata da última ocorrência.</div>`:'');
   diasSemEl.style.display='block';
 
   card.classList.add('show');
@@ -2320,6 +2375,8 @@ async function loadAll(){
     updateDataPeriodo();
     buildPizzaTipos();
     byId('loading').style.display='none';
+    /* Planilha de últimas ocorrências: carregada em segundo plano; se falhar, o card segue com o cálculo mensal */
+    loadUltimosEventos().then(buildPizzaTipos).catch(e=>console.warn('Últimos eventos:',e.message));
   }catch(err){
     console.error(err);
     byId('load-detail').textContent=err.message;
