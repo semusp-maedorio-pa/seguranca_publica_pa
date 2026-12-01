@@ -1929,7 +1929,7 @@ function buildRanking(){
   const maxV=num(data[0]?.[rankMetric])||1;
   byId('ranking-mun-title').textContent=`Ranking dos municípios (${data.length})`;
   byId('ranking-mun').scrollTop=0;
-  byId('ranking-mun').innerHTML=data.map((r,i)=>{const pct=(num(r[rankMetric])/maxV)*100;return`<div class="ritem"><span class="rnum">${i+1}</span><div style="flex:1"><div style="display:flex;justify-content:space-between"><div class="rname">${r.municipio}<small>${r.regional}</small></div><span class="rval">${METRICS[rankMetric].fmt(r[rankMetric])}</span></div><div class="rbar"><div class="rfill" style="width:${pct.toFixed(0)}%"></div></div></div></div>`;}).join('');
+  byId('ranking-mun').innerHTML=data.map((r,i)=>{const pct=(num(r[rankMetric])/maxV)*100;return`<div class="ritem"><span class="rnum">${i+1}</span><div style="flex:1"><div style="display:flex;justify-content:space-between"><div class="rname">${r.municipio}<small>${r.regional}${num(r.populacao)>0?` · ${num(r.populacao).toLocaleString('pt-BR')} hab.`:''}</small></div><span class="rval">${METRICS[rankMetric].fmt(r[rankMetric])}</span></div><div class="rbar"><div class="rfill" style="width:${pct.toFixed(0)}%"></div></div></div></div>`;}).join('');
 }
 function buildHistory(){
   const activeMeses=MONTHS.filter(m=>{const d=filteredMonthly[m];return d&&(d.cvli_total+d.furto_total+d.roubo_total)>0;});
