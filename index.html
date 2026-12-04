@@ -1676,7 +1676,50 @@ function buildPizzaTipos(){
 /* ═══════════════════════════════════════════════════════════════
    PROCESSAMENTO GEOJSON
 ═══════════════════════════════════════════════════════════════ */
+/* Correções automáticas da base, aplicadas ao carregar (não alteram o arquivo GeoJSON):
+   1) Linha com CIDADE diferente de NM_MUN_y (nome de origem) é devolvida ao município de origem.
+      Ex.: mar/2026 — dados de Belém estavam em Belterra, Benevides em Bom Jesus do Tocantins,
+      Bragança em Brasil Novo e Brasil Novo em Brejo Grande do Araguaia.
+   2) Linha duplicada (mesmo município/ano/mês) com regional diferente da habitual do município é descartada.
+   Se a origem for corrigida, nada é alterado. */
+function nomeChave(s){return norm(s).replace(/[^A-Z]/g,'');}
+function corrigirFeatures(features){
+  const modelo=new Map();
+  features.forEach(ft=>{
+    const p=ft.properties||{};
+    if(p.NM_MUN_y&&nomeChave(p.CIDADE)===nomeChave(p.NM_MUN_y)&&!modelo.has(nomeChave(p.CIDADE))) modelo.set(nomeChave(p.CIDADE),ft);
+  });
+  const log=[];
+  let out=features.map(ft=>{
+    const p=ft.properties||{};
+    if(!p.NM_MUN_y||!p.CIDADE||nomeChave(p.CIDADE)===nomeChave(p.NM_MUN_y)) return ft;
+    const alvo=modelo.get(nomeChave(p.NM_MUN_y));
+    if(!alvo||String(alvo.properties.CD_MUN)===String(p.CD_MUN)) return ft;
+    const props={...alvo.properties};
+    ['Ano','mes_fato','regionais',FIELD_MAP.cvli,FIELD_MAP.furto,FIELD_MAP.roubo].forEach(k=>{props[k]=p[k];});
+    log.push(`${p.CIDADE} → ${props.CIDADE} (${p.mes_fato}/${p.Ano})`);
+    return {...ft,properties:props,geometry:alvo.geometry};
+  });
+  const regCount=new Map(),chaves=new Map();
+  out.forEach(ft=>{
+    const p=ft.properties||{},id=String(p.CD_MUN);
+    if(!regCount.has(id)) regCount.set(id,new Map());
+    const m=regCount.get(id);m.set(p.regionais,(m.get(p.regionais)||0)+1);
+    const k=`${id}|${p.Ano}|${p.mes_fato}`;chaves.set(k,(chaves.get(k)||0)+1);
+  });
+  const regHabitual=id=>[...regCount.get(id).entries()].sort((a,b)=>b[1]-a[1])[0][0];
+  out=out.filter(ft=>{
+    const p=ft.properties||{},id=String(p.CD_MUN);
+    if(chaves.get(`${id}|${p.Ano}|${p.mes_fato}`)>1&&p.regionais!==regHabitual(id)){
+      log.push(`descartada: ${p.CIDADE} ${p.mes_fato}/${p.Ano} regional ${p.regionais}`);return false;
+    }
+    return true;
+  });
+  if(log.length) console.info('Correções da base aplicadas:',log);
+  return out;
+}
 function processGeoJSON(geojson){
+  geojson.features=corrigirFeatures(geojson.features||[]);
   allFeatures=geojson.features;
   const byMun=new Map(),regionals=new Map();
   MONTHS.forEach(m=>{stateMonthly[m]={cvli_total:0,furto_total:0,roubo_total:0};});
