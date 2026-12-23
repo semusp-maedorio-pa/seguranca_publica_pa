@@ -1609,6 +1609,28 @@ function findUltimaOcorrencia(rawField){
   });
   return bestAno?{ano:bestAno,mesIdx:bestMesIdx}:null;
 }
+/* Última ocorrência (data exata da planilha ULTIMOS_EVENTOS_FILE) no recorte atual de Regional/Cidade/Faixa.
+   Sem cidade, pega a data mais recente entre os municípios do recorte. Vale para ano vazio ou ULTIMOS_EVENTOS_ANO,
+   sem filtro de mês; fora disso devolve null e o card usa a estimativa mensal. */
+function ultimosEventosRecorte(){
+  if(!ultimosEventos.size) return null;
+  const ano=String(activeFilters.ano||'');
+  if(ano&&ano!==ULTIMOS_EVENTOS_ANO) return null;
+  if(activeFilters.mes&&activeFilters.mes.length) return null;
+  const muns=municipalData.filter(m=>
+    (!activeFilters.regional||m.regional===activeFilters.regional)&&
+    (!activeFilters.cidade||m.municipio===activeFilters.cidade)&&
+    (!activeFilters.faixa||m.faixa_populacional===activeFilters.faixa));
+  if(!muns.length) return null;
+  const out={unico:muns.length===1};
+  ['cvli','furto','roubo'].forEach(k=>{
+    let best=null,mun=null,n=0;
+    muns.forEach(m=>{const e=ultimosEventos.get(norm(m.municipio));const d=e&&e[k];if(!d) return;
+      if(!best||d>best){best=d;mun=m.municipio;n=1;} else if(d.getTime()===best.getTime()) n++;});
+    out[k]=best;out[k+'Mun']=n>1?`${n} municípios`:mun;
+  });
+  return out;
+}
 function buildPizzaTipos(){
   const card=byId('pizza-card');
   if(!card||!allFeatures.length) return;
@@ -1622,9 +1644,8 @@ function buildPizzaTipos(){
     {field:FIELD_MAP.roubo,key:'roubo',label:'Roubo',color:METRICS.roubo_total.color}
   ];
 
-  /* Cidade + ano 2026 selecionados: usa a data exata da planilha ULTIMOS_EVENTOS_FILE e conta até hoje */
-  const evCidade=(activeFilters.cidade&&String(activeFilters.ano)===ULTIMOS_EVENTOS_ANO)
-    ?ultimosEventos.get(norm(activeFilters.cidade)):null;
+  /* Com a planilha ULTIMOS_EVENTOS_FILE carregada: data exata da última ocorrência no recorte, contada até hoje */
+  const evCidade=ultimosEventosRecorte();
   const hoje=hojeMeiaNoite();
 
   /* O valor de cada fatia é literalmente "há quantos dias sem essa categoria" */
@@ -1637,16 +1658,17 @@ function buildPizzaTipos(){
     const ult=findUltimaOcorrencia(c.field);
     if(!ult) return null; // nunca houve registro nesse recorte
     const fimMes=new Date(ult.ano,ult.mesIdx+1,0);
-    return diasEntre(fimMes,refDate);
+    return diasEntre(fimMes<refDate?fimMes:refDate,refDate);
   });
   const vals=diasPorCategoria.map(d=>d===null?0:d);
+  const semDias=vals.every(v=>v===0); // tudo zero: desenha um anel neutro em vez de deixar o gráfico vazio
 
   const ctx=byId('chart-pizza-tipos').getContext('2d');
   if(cPizzaTipos) cPizzaTipos.destroy();
   const CC=chartColors();
   cPizzaTipos=new Chart(ctx,{
     type:'doughnut',
-    data:{labels:categorias.map(c=>c.label),datasets:[{data:vals,backgroundColor:categorias.map(c=>c.color),borderColor:CC.tooltipBg,borderWidth:2}]},
+    data:{labels:categorias.map(c=>c.label),datasets:[{data:semDias?[1,1,1]:vals,backgroundColor:semDias?categorias.map(()=>CC.muted):categorias.map(c=>c.color),borderColor:CC.tooltipBg,borderWidth:2}]},
     options:{
       responsive:true,maintainAspectRatio:false,animation:{duration:300},cutout:'55%',
       plugins:{
@@ -1654,7 +1676,7 @@ function buildPizzaTipos(){
         tooltip:{backgroundColor:CC.tooltipBg,borderColor:CC.tooltipBorder,borderWidth:1,titleColor:CC.tooltipTitle,bodyColor:CC.tooltipBody,
           callbacks:{label:c=>{
             const dt=evCidade&&evCidade[categorias[c.dataIndex].key];
-            return `${c.label}: ${c.raw} dias sem ocorrência`+(dt?` (último em ${fmtDataBR(dt)})`:'');
+            return `${c.label}: ${vals[c.dataIndex]} dias sem ocorrência`+(dt?` (último em ${fmtDataBR(dt)})`:'');
           }}}
       }
     }
@@ -1666,8 +1688,8 @@ function buildPizzaTipos(){
     const dt=evCidade&&evCidade[c.key];
     return d===null
       ? `<div class="pizza-dias-row"><span style="color:${c.color}">●</span> Sem registro de <b>${c.label}</b> ${evCidade?'em '+ULTIMOS_EVENTOS_ANO:'no histórico'}</div>`
-      : `<div class="pizza-dias-row"><span style="color:${c.color}">●</span> <b>${d}</b> dias sem ${c.label}${dt?` · último em ${fmtDataBR(dt)}`:''}</div>`;
-  }).join('')+(evCidade?`<div class="pizza-dias-nota">Contagem até hoje (${fmtDataBR(hoje)}) a partir da data exata da última ocorrência.</div>`:'');
+      : `<div class="pizza-dias-row"><span style="color:${c.color}">●</span> <b>${d}</b> dias sem ${c.label}${dt?` · último em ${fmtDataBR(dt)}${evCidade.unico?'':` (${escapeHtml(evCidade[c.key+'Mun'])})`}`:''}</div>`;
+  }).join('')+(evCidade?`<div class="pizza-dias-nota">Contagem até hoje (${fmtDataBR(hoje)}) a partir da data exata da última ocorrência${evCidade.unico?'':' entre os municípios do recorte'}. Base atualizada até ${ua?fmtDataBR(new Date(ua.year,ua.monthIdx,ua.day)):'—'}.</div>`:'');
   diasSemEl.style.display='block';
 
   card.classList.add('show');
